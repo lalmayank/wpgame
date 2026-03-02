@@ -1,0 +1,30 @@
+body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', monospace; }
+        #hud { 
+            position: absolute; bottom: 30px; right: 30px; 
+            color: #00ffff; background: rgba(0,20,40,0.8); 
+            padding: 15px 25px; border-radius: 0; 
+            font-size: 24px; font-weight: bold; border-left: 5px solid #00ffff;
+            box-shadow: 0 0 10px #00ffff66;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        #theme-selector {
+            position: absolute; top: 20px; right: 20px;
+            pointer-events: auto;
+            border: 1px solid #00ffff;
+        }
+        select {
+            padding: 8px; border-radius: 0; background: rgba(0,20,40,0.9); color: #00ffff; border: none; font-size: 16px; cursor: pointer; font-family: 'Courier New', monospace;
+        }
+        #controls {
+            position: absolute; top: 20px; left: 20px;
+            color: #00ffff; background: rgba(0,20,40,0.7);
+            padding: 15px; border-radius: 0; pointer-events: none;
+            border: 1px solid #00ffff44;
+            font-size: 14px;
+        }
+        #loading { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            color: #00ffff; background: rgba(0,0,0,0.9); 
+            padding: 20px; font-size: 24px; border: 1px solid #00ffff; z-index: 100; font-family: 'Courier New', monospace;
+        }

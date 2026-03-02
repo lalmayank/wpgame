@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Post-Apocalyptic Bike Simulator</title>
+     <link rel="stylesheet" href="style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://unpkg.com/fflate@0.8.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/EXRLoader.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+        <!-- Multiplayer Join Dialog -->
+        <div id="join-dialog" style="position: absolute; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:20000; color:#00ffff; display:flex; flex-direction:column; justify-content:center; align-items:center; font-family:'Courier New'; text-align:center;">
+            <h1>POST-APOCALYPTIC RACER</h1>
+            <p>Enter the Wasteland.</p>
+            <div style="border:1px solid #00ffff; padding:20px; background:rgba(0,20,40,0.8); min-width:300px;">
+                
+                <!-- Single Player -->
+                <div id="menu-main">
+                    <button onclick="startSinglePlayer()" style="font-size:20px; padding:10px 20px; background:#000; color:#00ffff; border:1px solid #00ffff; cursor:pointer; width:100%; margin-bottom:20px;">SINGLE PLAYER</button>
+                    
+                    <div style="border-top:1px solid #00ffff44; margin:20px 0; padding-top:20px;">
+                        <h3 style="margin-top:0;">MULTIPLAYER</h3>
+                        <button onclick="menuCreateRoom()" style="font-size:16px; padding:8px 16px; background:#004400; color:#fff; border:1px solid #00ff00; cursor:pointer; width:100%; margin-bottom:10px;">CREATE ROOM</button>
+                        
+                        <div style="display:flex; gap:5px;">
+                            <input id="room-code-input" type="text" placeholder="1234" maxlength="4" style="font-size:16px; padding:8px; width:80px; text-align:center; background:#000; color:#fff; border:1px solid #fff;">
+                            <button onclick="menuJoinRoom()" style="font-size:16px; flex-grow:1; padding:8px; background:#000044; color:#fff; border:1px solid #0000ff; cursor:pointer;">JOIN ROOM</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Room Lobby -->
+                <div id="menu-lobby" style="display:none;">
+                    <h2 style="color:#00ff00;">ROOM CODE: <span id="display-room-code" style="font-size:40px;">----</span></h2>
+                    <p>Share this code with player 2.</p>
+                    <p id="lobby-status">Waiting for players...</p>
+                    <button onclick="startMultiplayerGame()" style="font-size:20px; padding:10px 20px; background:#000; color:#00ffff; border:1px solid #00ffff; cursor:pointer; margin-top:10px;">ENTER WASTELAND</button>
+                </div>
+                
+            </div>
+        </div>
+
+        <!-- Minimap Container -->
+        <div id="minimap-container" style="position: absolute; bottom: 20px; left: 20px; width: 200px; height: 200px; background: rgba(0, 0, 0, 0.5); border: 2px solid #00ffff; border-radius: 50%; overflow: hidden; display: none; z-index: 100;">
+             <canvas id="minimap" width="200" height="200"></canvas>
+             <div style="position:absolute; top:5px; width:100%; text-align:center; color:#00ffff; font-size:10px; font-weight:bold;">RADAR</div>
+        </div>
+
+        <!-- Race UI -->
+        <div id="race-ui" style="position: absolute; top: 100px; left: 50%; transform: translateX(-50%); text-align: center; display: none;">
+            <button id="start-race-btn" onclick="requestStartRace()" style="padding: 10px 20px; font-size: 20px; background: #ff0000; color: white; border: 2px solid white; cursor: pointer; font-family: 'Courier New';">START RACE</button>
+            <div id="race-message" style="font-size: 30px; color: #ff0000; font-weight: bold; margin-top: 10px; text-shadow: 2px 2px #000;"></div>
+        </div>
+
+        <!-- Load UI Dialog AFTER body script -->
+        <script>
+            // --- UI LOGIC ---
+            // Use window scope so the main game script can see these
+            window.isMultiplayer = false;
+            window.myRoomCode = null;
+
+            function startSinglePlayer() {
+                window.isMultiplayer = false;
+                document.getElementById('join-dialog').style.display = 'none';
+                if(typeof beginIntroSequence === 'function') beginIntroSequence();
+            }
+
+            function menuCreateRoom() {
+                window.isMultiplayer = true;
+                if(typeof initSocket === 'function') initSocket();
+            }
+
+            function menuJoinRoom() {
+                const code = document.getElementById('room-code-input').value;
+                if(code.length !== 4) {
+                    alert("Enter a 4-digit code");
+                    return;
+                }
+                window.isMultiplayer = true;
+                window.myRoomCode = code;
+                
+                if(typeof initSocket === 'function') {
+                    initSocket(); 
+                } else {
+                    alert("Game script not loaded yet!");
+                }
+            }
+
+            function startMultiplayerGame() {
+                document.getElementById('join-dialog').style.display = 'none';
+                if(typeof beginIntroSequence === 'function') beginIntroSequence();
+                
+                 setTimeout(() => {
+                    const pRot = window.playerRot || playerRot;
+                    if(pRot) pRot.y = Math.PI/2; 
+                    
+                    setTimeout(() => {
+                        if(pRot) pRot.y = -Math.PI/2; 
+                        if(typeof showAIDialogue === 'function') {
+                            showAIDialogue(`[SYSTEM]: LINK ESTABLISHED. CODE: ${window.myRoomCode}`, 3000);
+                        }
+                    }, 1000);
+                }, 2000);
+            }
+            
+            function startMultiPlayer() {
+                startSinglePlayer();
+            }
+        </script>
+    
+    <!-- Separate Theme Selector attached to top-right -->
+    <div id="theme-selector-container" style="position: absolute; top: 20px; right: 20px; pointer-events: auto; z-index: 1000;">
+        <select onchange="changeTheme(this.value)" style="padding: 10px; background: rgba(0,20,40,0.9); color: #00ffff; border: 1px solid #00ffff; border-radius: 4px; font-family: 'Courier New', monospace; cursor: pointer;">
+            <option value="clear">Theme: Clear Sky</option>
+            <option value="galactic">Theme: Galactic Dark</option>
+        </select>
+    </div>
+
+    <div id="controls">
+        <strong>Controls:</strong><br>
+        W / S: Accelerate & Brake<br>
+        A / D: Steer & Lean
+    </div>
+    <div id="hud">
+        Speed: <span id="speedout">0</span> km/h
+    </div>
+
+    <script>
+      // --- 1. CORE SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb); // Clear Blue Sky
+        scene.fog = new THREE.FogExp2(0x87ceeb, 0.002); // Light fog
+        
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 50000); // 50km view
+
+
+        
+        // CAMERA FIX: Start the camera 5 meters in the air so we aren't buried in the dirt!
+        camera.position.set(0, 5, 10);
+        camera.lookAt(0, 0, 0);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        
+        renderer.outputEncoding = THREE.sRGBEncoding; 
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0; 
+        
+        document.body.appendChild(renderer.domElement);
+
+        // --- NAVIGATION ARROW (Dynamic) ---
+        // A floating arrow to point to the bike initially
+        const arrowGroup = new THREE.Group();
+        scene.add(arrowGroup);
+        
+        const arrowShaft = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 2), new THREE.MeshBasicMaterial({ color: 0xffff00 }));
+        arrowShaft.position.z = 1;
+        const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.4, 1, 4), new THREE.MeshBasicMaterial({ color: 0xffff00 }));
+        arrowHead.rotation.x = -Math.PI/2;
+        arrowHead.position.z = -0.5; // Tip points forward
+        
+        const navArrow = new THREE.Group();
+        navArrow.add(arrowShaft);
+        navArrow.add(arrowHead);
+        arrowGroup.add(navArrow);
+        arrowGroup.visible = false; // Hidden until game starts
+
+
+        // --- 2. LIGHTING & ATMOSPHERE (RUINED EARTH) ---
+        // Dystopian Lighting
+        const hemiLight = new THREE.HemisphereLight(0xffaa55, 0x442211, 0.4); // Orange Top / Dark Brown Ground
+        scene.add(hemiLight);
+
+        const sun = new THREE.DirectionalLight(0xffddaa, 0.8); // Dim sunlight
+        // Position sun to match the visual sun later
+        sun.position.set(0, 300, -1000); 
+        sun.castShadow = true;
+        
+        // Shadow detail settings - optimize for large terrain
+        sun.shadow.mapSize.width = 4096; 
+        sun.shadow.mapSize.height = 4096;
+        sun.shadow.camera.near = 0.5;
+        sun.shadow.camera.far = 2000;
+        
+        // Widen shadow area
+        const d = 500;
+        sun.shadow.camera.left = -d;
+        sun.shadow.camera.right = d;
+        sun.shadow.camera.top = d;
+        sun.shadow.camera.bottom = -d;
+        sun.shadow.bias = -0.00005; // Fix shadow acne
+
+        scene.add(sun);
+
+        // --- 2.1 VISUAL SUN ---
+        // Post-Apocalyptic Sun (Dim, Orange/Red)
+        const sunGeo = new THREE.SphereGeometry(150, 32, 32);
+        const sunMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 }); // Orange
+        const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+        sunMesh.position.copy(sun.position);
+        window.sunMesh = sunMesh;
+        scene.add(sunMesh);
+
+        // --- 2.2 LOAD ENVIRONMENT (HDRI/EXR) --- (Renumbering for clarity)
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremGenerator.compileEquirectangularShader();
+
+        console.log("Starting to load the heavy EXR sky...");
+        new THREE.EXRLoader().load('ludwikowice_farmland_4k.exr', function (texture) {
+            console.log("EXR Sky Loaded Successfully!");
+            
+            texture.mapping = THREE.EquirectangularReflectionMapping;
+            // scene.background = texture; // Replaced by custom sky
+
+            const exrCubeRenderTarget = pmremGenerator.fromEquirectangular(texture);
+            scene.environment = exrCubeRenderTarget.texture;
+            
+        }, undefined, function (error) {
+            console.error('Error loading the EXR sky:', error);
+        });
+
+        // --- 2.3 HELPER FUNCTIONS FOR GALACTIC OBJECTS ---
+        /* createDiskTexture removed - using GLB model */
+
+        const blackHoleGroup = new THREE.Group();
+        blackHoleGroup.visible = false;
+        scene.add(blackHoleGroup);
+
+        // Load Custom Black Hole GLB
+        const bhLoader = new THREE.GLTFLoader();
+        bhLoader.load('black_hole%20(1).glb', function(gltf) {
+            const blackHoleModel = gltf.scene;
+            
+            // Auto-scale to be massive like the procedural one (which wasn up to 1800 units wide)
+            const box = new THREE.Box3().setFromObject(blackHoleModel);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            
+            // Target size around 4000 units wide?
+            const scale = 10000 / maxDim; 
+            blackHoleModel.scale.set(scale, scale, scale);
+            
+            // Center it
+            // const center = box.getCenter(new THREE.Vector3());
+            // blackHoleModel.position.sub(center.multiplyScalar(scale)); 
+
+            // Add Emissive glow if needed or ensure materials are bright
+            blackHoleModel.traverse(c => {
+                if(c.isMesh) {
+                    c.material.transparent = true;
+                    // c.material.opacity = 0.8;
+                    c.material.blending = THREE.AdditiveBlending;
+                    if (c.material.map) c.material.map.encoding = THREE.sRGBEncoding;
+                }
+            });
+
+            blackHoleGroup.add(blackHoleModel);
+            
+            // Should be hidden by default unless theme is active?
+            // Current theme is clear by default.
+            // Check current theme state or just hide it
+            const currentTheme = document.querySelector('select') ? document.querySelector('select').value : 'clear';
+            blackHoleGroup.visible = (currentTheme === 'galactic');
+        }, undefined, function(e) { console.error("Error loading black hole:", e); });
+
+        
+        // Position Black Hole - WAY higher in the sky
+        blackHoleGroup.position.set(0, 2500, -5000);
+        blackHoleGroup.lookAt(0, 500, 0); // Look slightly above horizon
+
+
+        // Pillars of Creation REMOVED
+        
+        // --- 2.4 SKYBOX (Billion Stars) ---
+        const galacticSkyboxGroup = new THREE.Group();
+        galacticSkyboxGroup.visible = false;
+        scene.add(galacticSkyboxGroup);
+
+        const skyboxLoader = new THREE.GLTFLoader();
+        skyboxLoader.load('billions_stars_skybox_hdri_panorama.glb', function(gltf) {
+            const skyboxModel = gltf.scene;
+            skyboxModel.scale.set(10000, 10000, 10000); // MASSIVE - Encompass Black Hole
+            
+            // Ensure it renders behind everything but is visible
+            skyboxModel.traverse(c => {
+                if(c.isMesh) {
+                    c.material.side = THREE.BackSide; // Render inside
+                    c.material.depthWrite = false;
+                    c.material.fog = false; // Ignore fog
+                }
+            });
+            
+            galacticSkyboxGroup.add(skyboxModel);
+        }, undefined, function(e) { console.error("Error loading skybox:", e); });
+
+        // --- 2.4 AESTHETIC VOLUMETRIC CLOUDS ---
+        // Default to Clear Blue Sky
+        scene.background = new THREE.Color(0x87ceeb);
+        scene.fog = new THREE.FogExp2(0x87ceeb, 0.002); // Light blue distance fog
+        
+        /* Removed "Ruined Earth" orange gradient initialization */
+
+        // Procedural soft cloud texture
+
+        function createCloudTexture() {
+            const size = 512;
+            const canvas = document.createElement('canvas');
+            canvas.width = size; canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            
+            const grad = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0.8)'); // White center
+            grad.addColorStop(0.4, 'rgba(255, 255, 255, 0.2)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0)'); // Transparent edge
+            
+            ctx.fillStyle = grad;
+            ctx.fillRect(0,0,size,size);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        const cloudGeo = new THREE.PlaneGeometry(50, 50);
+        const cloudMat = new THREE.MeshBasicMaterial({ 
+            map: createCloudTexture(), 
+            transparent: true, 
+            opacity: 0.6, 
+            depthWrite: false,
+            side: THREE.DoubleSide
+        });
+
+        const cloudGroup = new THREE.Group();
+        scene.add(cloudGroup);
+
+        for(let i=0; i<30; i++) {
+            const cloud = new THREE.Mesh(cloudGeo, cloudMat);
+            cloud.position.set(
+                (Math.random() - 0.5) * 400,
+                30 + Math.random() * 20,
+                (Math.random() - 0.5) * 400
+            );
+            cloud.rotation.x = Math.PI / 2;
+            cloud.rotation.z = Math.random() * Math.PI;
+            cloud.scale.setScalar(Math.random() * 0.5 + 0.5);
+            cloudGroup.add(cloud);
+        }
+
+        // --- 3. LOAD REALISTIC COASTAL TERRAIN ---
+        const textureLoader = new THREE.TextureLoader();
+
+        // HEIGHT MAP DATA FOR COLLISION
+        let heightData = null;
+        let terrainWidth = 500;
+        let terrainDepth = 500;
+        let dispScale = 2.5; // Reduced even further for smoother ride (was 5)
+
+        function getTerrainHeight(x, z) {
+            if (!heightData) return 0;
+
+            // Map world x,z to texture UV 0..1
+            let u = (x + terrainWidth / 2) / terrainWidth;
+            let v = (z + terrainDepth / 2) / terrainDepth;
+            
+            // Apply repeat
+            u = (u * 20) % 1;
+            v = (v * 20) % 1;
+            if (u < 0) u += 1;
+            if (v < 0) v += 1;
+
+            const w = heightData.width - 1;
+            const h = heightData.height - 1;
+
+            const fx = u * w;
+            const fy = v * h;
+            
+            const x0 = Math.floor(fx);
+            const y0 = Math.floor(fy);
+            const x1 = Math.min(x0 + 1, w);
+            const y1 = Math.min(y0 + 1, h);
+            
+            const dx = fx - x0;
+            const dy = fy - y0;
+
+            // Bilinear Interpolation
+            // Get 4 neighbors
+            const i00 = (y0 * heightData.width + x0) * 4;
+            const i10 = (y0 * heightData.width + x1) * 4;
+            const i01 = (y1 * heightData.width + x0) * 4;
+            const i11 = (y1 * heightData.width + x1) * 4;
+
+            const h00 = heightData.data[i00] / 255;
+            const h10 = heightData.data[i10] / 255;
+            const h01 = heightData.data[i01] / 255;
+            const h11 = heightData.data[i11] / 255;
+
+            // Interpolate
+            const h0 = h00 * (1 - dx) + h10 * dx; // Top row
+            const h1 = h01 * (1 - dx) + h11 * dx; // Bottom row
+            const height = h0 * (1 - dy) + h1 * dy;
+
+            return height * dispScale;
+        }
+
+        const colorMap = textureLoader.load('textures/coast_sand_rocks_02_diff_4k.jpg', function(texture) {
+            texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(20, 20);
+            texture.encoding = THREE.sRGBEncoding; 
+            terrainMat.map = texture;
+            terrainMat.needsUpdate = true;
+        });
+
+        const dispMap = textureLoader.load('textures/coast_sand_rocks_02_disp_4k.png', function(texture) {
+            texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(20, 20);
+            
+            // Create Height Data canvas
+            const canvas = document.createElement('canvas');
+            canvas.width = texture.image.width;
+            canvas.height = texture.image.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(texture.image, 0, 0);
+            heightData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            
+            terrainMat.displacementMap = texture;
+            terrainMat.needsUpdate = true;
+
+            // GENERATE TREES ONCE HEIGHTMAP IS READY
+            generateTrees();
+        });
+
+        const rghMap = textureLoader.load('textures/coast_sand_rocks_02_rough_4k.exr', function(texture) {
+            texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(20, 20);
+            terrainMat.roughnessMap = texture;
+            terrainMat.needsUpdate = true;
+        });
+        
+        const norMap = textureLoader.load('textures/coast_sand_rocks_02_nor_gl_4k.exr', function(texture) {
+            texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(20, 20);
+            terrainMat.normalMap = texture;
+            terrainMat.needsUpdate = true;
+        });
+
+        const terrainGeo = new THREE.PlaneGeometry(terrainWidth, terrainDepth, 512, 512); // Higher vertex count for better displacement
+        const terrainMat = new THREE.MeshStandardMaterial({ 
+            displacementScale: dispScale,
+            roughness: 0.8,
+            metalness: 0.1
+        });
+        
+        const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+        terrain.rotation.x = -Math.PI / 2;
+        terrain.receiveShadow = true;
+        scene.add(terrain);
+
+        // --- PROCEDURAL TREES REPLACED WITH LOW POLY PACK ---
+        function generateTrees() {
+            // Load LP Object Trees
+            const treeLoader = new THREE.GLTFLoader();
+            treeLoader.load('lp_objects_trees.glb', function(gltf) {
+                const model = gltf.scene;
+                
+                // Inspect the pack - assume top-level children are the distinct tree objects
+                const trees = [];
+                
+                // If the pack has multiple root nodes (trees), use them as templates
+                if (model.children.length > 0) {
+                    model.children.forEach(child => {
+                        // Clone so we don't modify the original template in the loop
+                         const template = child.clone();
+                         
+                         // Apply materials/shadows
+                         template.traverse(c => {
+                            if (c.isMesh) {
+                                c.castShadow = true;
+                                c.receiveShadow = true;
+                                if(c.material) {
+                                    c.material.metalness = 0.0;
+                                    c.material.roughness = 1.0;
+                                }
+                            }
+                         });
+                         trees.push(template);
+                    });
+                } else {
+                    // Fallback if no children? (unlikely for a pack)
+                    trees.push(model);
+                }
+
+                console.log(`Loaded ${trees.length} tree templates from lp_objects_trees.glb.`);
+
+                const treeGroup = new THREE.Group();
+                treeGroup.name = "treeGroup"; 
+                scene.add(treeGroup);
+                
+                // Scatter 100 Trees
+                for (let i = 0; i < 100; i++) { 
+                    const x = (Math.random() - 0.5) * 600;
+                    const z = (Math.random() - 0.5) * 600;
+
+                    if (Math.hypot(x, z) < 15) continue; // Clear spawn area
+
+                    const h = getTerrainHeight(x, z);
+                    
+                    // Pick random tree from pack
+                    if (trees.length > 0) {
+                        const template = trees[Math.floor(Math.random() * trees.length)];
+                        const tree = template.clone();
+                        
+                        tree.position.set(x, h, z); 
+                        
+                        // Adjust height so tree sits ON ground, not IN it
+                        const box = new THREE.Box3().setFromObject(tree);
+                        const height = box.max.y - box.min.y;
+                        // If origin is in middle, we need to raise by half height.
+                        // If origin is at bottom, it should be fine.
+                        // User says they are "fallen into ground", so likely origin is centered or high.
+                        // Let's assume we need to shift up by the distance from origin to bottom.
+                        // Since we just set position, the current world y matches h.
+                        // We want box.min.y to be h.
+                        // But box computation includes current position.
+                        
+                        // Reset position to 0 to measure content
+                        tree.position.set(0,0,0);
+                        const localBox = new THREE.Box3().setFromObject(tree);
+                        // The bottom of the mesh in local space is localBox.min.y
+                        // We want this point to be at h.
+                        // So tree.position.y + localBox.min.y = h
+                        // tree.position.y = h - localBox.min.y
+                        
+                        tree.position.set(x, h - localBox.min.y * 1.5, z); // Added *1.5 or slight offset just in case
+
+                        // Random scale
+                        const s = 1.0 + Math.random() * 1.5; 
+                        tree.scale.set(s, s, s);
+                        tree.rotation.y = Math.random() * Math.PI * 2;
+                        
+                        treeGroup.add(tree);
+                    }
+                }
+                console.log("LP Object Trees Generated");
+            }, undefined, function(e) { console.error("Error loading trees:", e); });
+        }
+
+        // --- 4. LOAD ASSETS (The Story Begins) ---
+        // ASSETS TO LOAD:
+        // 1. Motorcycle (the goal)
+        // 2. Tree (decoration)
+        // 3. Namaquland Boulder (decoration)
+
+        const bikeLocator = new THREE.Group(); 
+        const leanGroup = new THREE.Group();   
+        const steeringGroup = new THREE.Group(); 
+        
+        scene.add(bikeLocator);
+        bikeLocator.add(steeringGroup);
+        steeringGroup.add(leanGroup);
+
+        let realBike;
+        // Removed human model variables for FPS view
+        let gameState = 'waking_up'; // 'waking_up', 'walking', 'riding'
+        const gltfLoader = new THREE.GLTFLoader();
+        
+        // FPS Camera State
+        const playerPos = new THREE.Vector3(0, 1.7, 10); // Start 10m away from bike
+        const playerRot = new THREE.Euler(0, 0, 0, 'YXZ');
+
+        // --- LOAD MOTORCYCLE ---
+        gltfLoader.load(
+            'motorcycle_post-apocalyptic_style_2.glb',
+            function (gltf) {
+                console.log("Bike loaded successfully!");
+                realBike = gltf.scene;
+
+                // Scale & Position
+                const box = new THREE.Box3().setFromObject(realBike);
+                const size = box.getSize(new THREE.Vector3());
+                // Scale bike to be about 2 meters long/high roughly
+                const scale = 2.0 / Math.max(size.x, size.y, size.z);
+                
+                // Reset scale to 1 if it seems too small or weird, sometimes auto-scale is bad
+                // Let's try a fixed scale if the auto one is failing or making it tiny
+                // realBike.scale.set(scale, scale, scale);
+                // Actually, let's log the size
+                console.log("Bike dimensions:", size);
+
+                // Use a safer scaling approach:
+                // If the bike is huge (e.g. 100 units), scale down. If tiny (0.01), scale up.
+                // Target size: ~2.5 meters length
+                let targetSize = 2.5; 
+                let currentMax = Math.max(size.x, size.y, size.z);
+                let finalScale = targetSize / currentMax;
+                realBike.scale.set(finalScale, finalScale, finalScale);
+                
+                // Center pivot
+                // Re-calculate box after scale? No, just center locally
+                const center = new THREE.Box3().setFromObject(realBike).getCenter(new THREE.Vector3());
+                
+                // We want to center the bike inside the wrapper
+                realBike.position.sub(center); 
+                // Move up so wheels touch ground (min y is 0)
+                const bbox2 = new THREE.Box3().setFromObject(realBike);
+                realBike.position.y -= bbox2.min.y;
+
+                realBike.rotation.y = Math.PI; // Face away from camera
+
+                realBike.traverse(c => { 
+                    if(c.isMesh) { 
+                        c.castShadow=true; 
+                        c.receiveShadow=true; 
+                        // Ensure materials are double sided if needed
+                        if(c.material) c.material.side = THREE.DoubleSide;
+                    } 
+                });
+
+                const bikeWrapper = new THREE.Group();
+                bikeWrapper.add(realBike);
+                leanGroup.add(bikeWrapper);
+                bikeLocator.position.set(0, getTerrainHeight(0,0), 0); // Place on terrain
+                
+                checkAssetsLoaded();
+            },
+            undefined, // onProgress
+            function (error) {
+                console.error("An error happened loading the bike:", error);
+                // If bike fails, we still want to play?
+                // Maybe show error on screen
+                const errDiv = document.createElement('div');
+                errDiv.style.cssText = 'position:absolute; top:10px; left:50%; color:red; background:white; padding:5px;';
+                errDiv.innerText = "Error loading bike model!";
+                document.body.appendChild(errDiv);
+                // Try to start anyway so user isn't stuck
+                checkAssetsLoaded(); 
+            }
+        );
+
+        let assetsReady = false;
+        function checkAssetsLoaded() {
+            assetsReady = true;
+            console.log("Assets loaded. Waiting for intro...");
+        }
+
+        // --- STORY SEQUENCE ---
+        const overlay = document.createElement('div');
+        overlay.id = 'storyOverlay';
+        overlay.style.cssText = 'position:absolute; top:0; left:0; width:100%; height:100%; background:black; color:#00ffff; font-family: "Courier New", monospace; display:flex; flex-direction:column; justify-content:center; align-items:center; z-index:9999; text-align:center; padding: 20px;';
+        
+        // Removed storyLines array for faster loading
+        
+        document.body.appendChild(overlay);
+
+        function beginIntroSequence() {
+            // Hide Huds initially
+            document.getElementById('hud').style.display = 'none';
+            document.getElementById('controls').style.display = 'none';
+            document.getElementById('theme-selector-container').style.display = 'none';
+
+            // Hide loading text
+            const loadScreen = document.getElementById('loading');
+            if(loadScreen) loadScreen.style.display = 'none';
+            
+            // Start waiting for assets immediately
+            waitForAssets();
+        }
+
+        // Start Intro on Load
+        // window.addEventListener('load', () => { ... replaced by UI ... });
+        window.onload = function() {
+            // Wait for user to click button in dialog
+            // Do NOT start beginIntroSequence automatically
+        };
+
+
+        function waitForAssets() {
+            const check = setInterval(() => {
+                if (assetsReady) {
+                    clearInterval(check);
+                    gameInitComplete();
+                }
+            }, 500);
+        }
+
+        function gameInitComplete() {
+            // Remove overlay immediately
+            overlay.style.display = 'none'; 
+            
+            // Show UI
+            document.getElementById('hud').style.display = 'block';
+            document.getElementById('controls').style.display = 'block';
+            document.getElementById('theme-selector-container').style.display = 'block';
+
+            // Set Player to Standing Position near bike
+            playerPos.set(0, 1.7, 5); // 5m behind origin/bike
+            playerRot.set(0, 0, 0);
+            
+            // Start Game in Walking Mode
+            gameState = 'walking';
+            
+            // Update controls text only
+            document.getElementById('controls').innerHTML = `
+                <strong>Controls:</strong><br>
+                W / S: Accelerate & Brake<br>
+                A / D: Steer & Lean<br>
+                E: Enter/Exit Bike`;
+        }
+
+        /* Removed old beginWakeUp logic */
+
+
+        // --- 5. PHYSICS & CONTROLS ---
+        const keys = { w: false, a: false, s: false, d: false, e: false };
+        window.addEventListener('keydown', e => {
+            keys[e.key.toLowerCase()] = true;
+            if (e.key.toLowerCase() === 'e') tryMountBike();
+        });
+        window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+        // POINTER LOCK & MOUSE LOOK (FPS STYLE)
+        document.body.addEventListener('click', () => {
+            if (gameState === 'walking') {
+                document.body.requestPointerLock();
+            }
+        });
+
+        document.addEventListener('mousemove', (event) => {
+            if (document.pointerLockElement === document.body && gameState === 'walking') {
+                playerRot.y -= event.movementX * 0.002;
+                playerRot.x -= event.movementY * 0.002;
+                // Clamp pitch
+                playerRot.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, playerRot.x));
+            }
+        });
+
+        let speed = 0;
+        let steeringAngle = 0; // Bike steering (separate from player look)
+        let bikeSpeed = new THREE.Vector3(); // For better bike physics
+
+        // AI Dialogue Overlay
+        const aiOverlay = document.createElement('div');
+        aiOverlay.style.cssText = 'position:absolute; bottom:30%; left:50%; transform:translateX(-50%); color:#00ffff; font-family: "Courier New", monospace; font-size:18px; text-shadow: 0 0 5px #00ffff; pointer-events:none; display:none; background:rgba(0,0,0,0.6); padding:10px; border: 1px solid #00ffff;';
+        document.body.appendChild(aiOverlay);
+
+        function showAIDialogue(text, duration=4000) {
+            aiOverlay.style.display = 'block';
+            aiOverlay.innerHTML = "[A.R.I.S.]: " + text;
+            setTimeout(() => {
+                aiOverlay.style.display = 'none';
+            }, duration);
+        }
+
+        let firstRide = true;
+
+        function tryMountBike() {
+            if (gameState === 'walking') {
+                const dist = playerPos.distanceTo(bikeLocator.position);
+                if (dist < 5) { 
+                    gameState = 'riding';
+                    document.exitPointerLock(); 
+                    
+                    steeringGroup.rotation.y = 0; 
+                    
+                    document.getElementById('controls').innerHTML = "WASD to Drive. E to Dismount.";
+                    actionPrompt.style.display = 'none';
+                    
+                    if(firstRide) {
+                        firstRide = false;
+                        // Simple welcome or none
+                        // showAIDialogue("ENGINE ONLINE.", 2000);
+                    }
+                }
+            } else if (gameState === 'riding') {
+                gameState = 'walking';
+                
+                // Dismount next to bike
+                const offset = new THREE.Vector3(2, 0, 0).applyQuaternion(bikeLocator.quaternion);
+                playerPos.copy(bikeLocator.position).add(offset);
+                playerPos.y = 1.7; // Ensure standing height
+                
+                // Look at bike
+               // playerRot.setFromQuaternion(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(playerPos, bikeLocator.position, new THREE.Vector3(0,1,0))));
+               // Or just keep current rotation, player can look around
+                
+                document.getElementById('controls').innerHTML = "Click to Capture Mouse. WASD to Walk. MOUSE to Look. E to Ride.";
+            }
+        }
+
+        // Action Prompt UI
+        const actionPrompt = document.createElement('div');
+        actionPrompt.style.cssText = 'position:absolute; bottom:20%; left:50%; transform:translateX(-50%); color:white; font-size:24px; font-weight:bold; background:rgba(0,0,0,0.7); padding:10px 20px; border-radius:10px; display:none;';
+        actionPrompt.innerText = "Press E to Ride Bike";
+        document.body.appendChild(actionPrompt);
+
+        function updatePhysics() {
+            if (gameState === 'riding') {
+                if (!realBike) return; 
+
+                // BIKE PHYSICS + TERRAIN INTERACTION
+                if (keys.w) speed += 0.005;
+                else if (keys.s) speed -= 0.015;
+                else speed *= 0.99; 
+                
+                speed = Math.max(-0.1, Math.min(1.0, speed)); 
+                
+                const steerAmount = 0.03 * (1 - (Math.abs(speed) / 1.0) * 0.5); 
+                if (keys.a) steeringAngle = Math.min(steeringAngle + steerAmount, 0.4);
+                else if (keys.d) steeringAngle = Math.max(steeringAngle - steerAmount, -0.4);
+                else steeringAngle *= 0.8; 
+
+                steeringGroup.rotation.y += steeringAngle * speed * 0.1;
+                const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(steeringGroup.quaternion);
+                bikeLocator.position.add(forward.multiplyScalar(speed));
+
+                const targetLean = steeringAngle * (speed * 1.5);
+                leanGroup.rotation.z += (targetLean - leanGroup.rotation.z) * 0.1; 
+
+                document.getElementById('speedout').innerText = Math.abs(Math.round(speed * 150));
+            
+                // TERRAIN INTERACTION AND PITCHING
+                if(heightData) {
+                    // Sample height deeply at current position
+                    const h = getTerrainHeight(bikeLocator.position.x, bikeLocator.position.z);
+                    
+                    // Smooth visual height update to avoid "vibrating"
+                    // Lerp towards target height
+                    bikeLocator.position.y += (h - bikeLocator.position.y) * 0.2; 
+                    
+                    // Calculate Pitch (Front/Back)
+                    const length = 2.0; // Bike wheelbase approx
+                    const frontPos = forward.clone().multiplyScalar(length/2).add(bikeLocator.position);
+                    const backPos = forward.clone().multiplyScalar(-length/2).add(bikeLocator.position);
+                    
+                    const hFront = getTerrainHeight(frontPos.x, frontPos.z);
+                    const hBack = getTerrainHeight(backPos.x, backPos.z);
+                    
+                    const pitch = Math.atan2(hFront - hBack, length);
+                    
+                    // Apply pitch smoothly 
+                    // Need to rotate around X axis relative to bike orientation
+                    // We can rotate the bikeWrapper inside the leanGroup
+                    // Or rotate the leanGroup itself on X as well?
+                    // Let's use leanGroup.rotation.x
+                    
+                    leanGroup.rotation.x += (pitch - leanGroup.rotation.x) * 0.1;
+                }
+            
+            } else if (gameState === 'walking') {
+                
+                // Check distance for prompt
+                const dist = playerPos.distanceTo(bikeLocator.position);
+                actionPrompt.style.display = (dist < 3) ? 'block' : 'none';
+                
+                // FPS MOVEMENT (WASD + Strafe)
+                const walkSpeed = 0.15;
+                const direction = new THREE.Vector3();
+                const rotation = new THREE.Euler(0, playerRot.y, 0, 'YXZ'); // Only use Y rotation for walking direction
+
+                if (keys.w) direction.z -= 1;
+                if (keys.s) direction.z += 1;
+                if (keys.a) direction.x -= 1;
+                if (keys.d) direction.x += 1;
+                
+                if (direction.length() > 0) {
+                    direction.normalize().applyEuler(rotation); // Rotate movement vector by player rotation
+                    playerPos.add(direction.multiplyScalar(walkSpeed));
+                }
+
+                // TERRAIN FOLLOWING (Fix "Stuck in Terrain")
+                // Check height at current position
+                // We need to access getTerrainHeight which is defined above.
+                // Assuming getTerrainHeight is accessible.
+                
+                if (typeof getTerrainHeight === 'function' && heightData) {
+                    const terrainH = getTerrainHeight(playerPos.x, playerPos.z);
+                    // Smoothly start interpolation or snap? Snap is better for FPS usually or smooth lerp.
+                    // Target Y is terrainH + eyeHeight (1.7)
+                    // If we are "waking up", we handle Y differently in startStory.
+                    // Here we are in 'walking' state.
+                    
+                    const targetY = terrainH + 1.7;
+                    
+                    // Simple gravity/snap
+                    playerPos.y = THREE.MathUtils.lerp(playerPos.y, targetY, 0.2);
+                    
+                    // Prevent falling through map if data not ready
+                    if (playerPos.y < terrainH + 0.5) playerPos.y = terrainH + 1.7;
+                }
+                // Snap Bike to Ground when not riding (in case terrain loaded late)
+                if (heightData && bikeLocator) {
+                   const bikeH = getTerrainHeight(bikeLocator.position.x, bikeLocator.position.z);
+                   // Only update if significantly different (e.g. initial load)
+                   if (Math.abs(bikeLocator.position.y - bikeH) > 0.1) {
+                       bikeLocator.position.y = bikeH;
+                   }
+                }            }
+        }
+
+        // --- 6. DYNAMIC CAMERA ---
+        const cameraOffset = new THREE.Vector3(0, 2.5, 6);
+        function updateCamera() {
+            if (gameState === 'riding' && realBike) {
+                // Follow Bike
+                // Smooth position update to avoid jitter
+                const relativeOffset = cameraOffset.clone().applyQuaternion(steeringGroup.quaternion);
+                
+                // Add pitch effect to camera too so you feel the hill
+                // But damp it heavily
+                
+                const idealPos = bikeLocator.position.clone().add(relativeOffset);
+                
+                // Use a slightly stiffer lerp for position to catch up, but looser for rotation
+                camera.position.lerp(idealPos, 0.2); 
+                
+                const lookTarget = bikeLocator.position.clone();
+                lookTarget.y += 1.5; // Look a bit higher
+                
+                // Smooth lookAt?
+                // Create a dummy object to lerp the lookAt target?
+                // Or just lookAt directly since bike position is smoothed now
+                camera.lookAt(lookTarget);
+                
+            } else if (gameState === 'walking' || gameState === 'waking_up') {
+                // FPS Camera (Mouse Look)
+                camera.position.copy(playerPos);
+                camera.rotation.copy(playerRot); 
+            }
+        }
+
+        // Internal function to apply visuals
+        window.applyTheme = function(theme) {
+            if (theme === 'galactic') {
+                // Dark sky background
+                scene.background = new THREE.Color(0x000000);
+                scene.fog = new THREE.FogExp2(0x000000, 0.002); 
+
+                // Dim Sunlight
+                sun.intensity = 0.2;
+                sun.color.setHex(0xaaaaaa);
+                if(window.sunMesh) window.sunMesh.visible = false; 
+                
+                // Dark Ground
+                if(terrainMat) {
+                    terrainMat.color.setHex(0x111111); 
+                }
+
+                // Hide Clouds
+                if(typeof cloudGroup !== 'undefined') cloudGroup.visible = false;
+                
+                blackHoleGroup.visible = true;
+                if(typeof galacticSkyboxGroup !== 'undefined') galacticSkyboxGroup.visible = true;
+
+                 blackHoleGroup.traverse(c => {
+                    if(c.isMesh) { 
+                        if(c.material.color) c.material.color.setHex(0xffffff);
+                        c.visible = true;
+                    }
+                });
+
+                const stars = scene.getObjectByName('stars');
+                if (stars) stars.visible = false;
+
+            } else {
+                // Theme: Clear Sky
+                scene.background = new THREE.Color(0x87ceeb);
+                scene.fog = new THREE.FogExp2(0x87ceeb, 0.002); 
+
+                // Normal Sun
+                sun.intensity = 1.0;
+                sun.color.setHex(0xffffff); 
+                if(window.sunMesh) window.sunMesh.visible = true;
+                
+                // Normal Ground
+                if(terrainMat) {
+                    terrainMat.color.setHex(0xffffff); 
+                    terrainMat.emissive.setHex(0x000000);
+                }
+
+                // Show White Clouds
+                if(typeof cloudGroup !== 'undefined') {
+                    cloudGroup.visible = true;
+                    cloudGroup.children.forEach(c => {
+                       if(c.material) c.material.color.setHex(0xffffff);
+                    });
+                }
+
+                // Hide Black Hole & Skybox
+                blackHoleGroup.visible = false;
+                if(typeof galacticSkyboxGroup !== 'undefined') galacticSkyboxGroup.visible = false;
+
+                // Hide Stars
+                const stars = scene.getObjectByName('stars');
+                if (stars) stars.visible = false;
+            }
+        };
+
+        // Network wrapper
+        window.changeTheme = function(theme) {
+            window.applyTheme(theme);
+            if(window.isMultiplayer && socket) {
+                socket.emit('changeTheme', theme);
+            }
+        };
+
+        // --- 7. ANIMATION LOOP ---
+        const clock = new THREE.Clock(); 
+
+        // --- NETWORK MULTIPLAYER LOGIC ---
+        let socket;
+        // Make otherPlayers mutable or clear it
+        let otherPlayers = {};
+        
+        window.raceTarget = null;
+        window.raceActive = false;
+
+        function initSocket() {
+             // Clean up if re-initializing
+             if(socket) {
+                 socket.removeAllListeners();
+                 socket.disconnect();
+                 
+                 // Clear existing other players from scene
+                 Object.values(otherPlayers).forEach(p => {
+                     if(p.mesh) scene.remove(p.mesh);
+                 });
+                 otherPlayers = {};
+             }
+
+             socket = io({
+                 reconnection: true,
+                 reconnectionAttempts: 5,
+                 transports: ['websocket', 'polling'] // Try websocket first, fallback to polling
+             });
+             
+             socket.on('connect_error', (err) => {
+                 console.error("Connection failed:", err);
+                 alert("Failed to connect to server! Check your network or firewall.");
+             });
+             
+             socket.on('connect', () => {
+                 console.log("Connected to server.");
+                 if (window.myRoomCode) {
+                     socket.emit('joinRoom', window.myRoomCode);
+                 } else {
+                     socket.emit('createRoom');
+                 }
+             });
+
+             socket.on('roomCreated', (code) => {
+                 window.myRoomCode = code;
+                 const disp = document.getElementById('display-room-code');
+                 if(disp) disp.innerText = code;
+                 
+                 document.getElementById('menu-main').style.display = 'none';
+                 document.getElementById('menu-lobby').style.display = 'block';
+             });
+
+             socket.on('roomJoined', (code) => {
+                 console.log("Joined room " + code);
+                 window.myRoomCode = code;
+                 
+                 // Reset Game State for New Room
+                 // Hide Race UI from previous games
+                 document.getElementById('race-message').style.display = 'none';
+                 document.getElementById('start-race-btn').style.display = 'none';
+                 if(arrowGroup) arrowGroup.visible = false;
+                 if(finishLineGroup) finishLineGroup.visible = false;
+                 window.raceActive = false;
+                 window.raceTarget = null;
+                 
+                 startMultiplayerGame();
+             });
+             
+             socket.on('roomError', (msg) => {
+                 alert(msg);
+                 window.isMultiplayer = false;
+                 document.getElementById('join-dialog').style.display = 'flex'; 
+             });
+
+            socket.on('currentPlayers', (players) => {
+                // Clear any lingering ghosts just in case
+                Object.keys(otherPlayers).forEach(id => {
+                    if(!players[id]) {
+                         const p = otherPlayers[id];
+                         if (p.mesh) scene.remove(p.mesh);
+                         delete otherPlayers[id];
+                    }
+                });
+
+                Object.keys(players).forEach((id) => {
+                    if (id === socket.id) {
+                        addPlayer(players[id]);
+                    } else {
+                        addOtherPlayer(players[id]);
+                    }
+                });
+                updateLobbyStatus(Object.keys(players).length);
+            });
+
+            socket.on('newPlayer', (playerInfo) => {
+                addOtherPlayer(playerInfo);
+                updateLobbyStatus(Object.keys(otherPlayers).length + 1);
+            });
+            
+            socket.on('disconnectPlayer', (playerId) => { 
+                 if (otherPlayers[playerId]) {
+                    const p = otherPlayers[playerId];
+                    if (p.mesh) scene.remove(p.mesh);
+                    delete otherPlayers[playerId];
+                }
+                updateLobbyStatus(Object.keys(otherPlayers).length + 1);
+            });
+
+            socket.on('playerMoved', (playerInfo) => {
+                if (otherPlayers[playerInfo.playerId]) {
+                    const p = otherPlayers[playerInfo.playerId];
+                    if(p.mesh) {
+                        p.mesh.position.set(playerInfo.x, playerInfo.y, playerInfo.z);
+                        p.mesh.rotation.y = playerInfo.rotation;
+                        // p.mesh.leanGroup.rotation.z = playerInfo.lean || 0;
+                        // p.mesh.steeringGroup.rotation.y = playerInfo.steering || 0;
+                    }
+                }
+            });
+            
+            socket.on('raceStarted', (coords) => {
+                window.raceActive = true;
+                window.raceTarget = new THREE.Vector3(coords.x, 0, coords.z);
+                
+                // Show Race UI
+                document.getElementById('start-race-btn').style.display = 'none';
+                document.getElementById('race-message').innerText = "RACE STARTED! FOLLOW THE ARROW!";
+                document.getElementById('race-message').style.display = 'block';
+                
+                // Show Arrow
+                if(arrowGroup) arrowGroup.visible = true;
+                
+                setTimeout(() => {
+                    document.getElementById('race-message').style.display = 'none';
+                }, 3000);
+            });
+            
+            socket.on('raceFinished', (data) => {
+                window.raceActive = false;
+                window.raceTarget = null;
+                if(arrowGroup) arrowGroup.visible = false;
+                
+                const msg = (data.winnerId === socket.id) ? "YOU WON!" : "YOU LOST!";
+                document.getElementById('race-message').innerText = msg;
+                document.getElementById('race-message').style.display = 'block';
+                document.getElementById('start-race-btn').style.display = 'block'; // Allow restart
+            });
+            
+            socket.on('themeChanged', (theme) => {
+                // Apply theme without emitting back
+                applyTheme(theme);
+                // Update dropdown UI to match
+                const sel = document.querySelector('select');
+                if(sel) sel.value = theme;
+            });
+        }
+        
+        function updateLobbyStatus(count) {
+            const el = document.getElementById('lobby-status');
+            if(el) el.innerText = `${count} Players in Lobby`;
+            
+            // If we have > 1 player, enable start race button in game
+            if(count > 1) {
+                document.getElementById('race-ui').style.display = 'block';
+                document.getElementById('start-race-btn').style.display = 'block';
+            }
+        }
+        
+        function requestStartRace() {
+            if(socket) socket.emit('startRace');
+        }
+
+
+        function addPlayer(playerInfo) {
+            console.log("Joined as " + playerInfo.playerId);
+        }
+
+        function addOtherPlayer(playerInfo) {
+            if(otherPlayers[playerInfo.playerId]) return; // Already exists
+            if(playerInfo.playerId === socket.id) return; // Prevent self-ghost
+
+            const otherBike = new THREE.Group();
+            
+            // Check if realBike is loaded
+            if (realBike) {
+                const bike = realBike.clone();
+                // Ensure materials are cloned properly if needed, but model clone is usually sufficient
+                otherBike.add(bike);
+            } else {
+                // If bike not loaded yet, add a temporary box AND retry adding bike later
+                const geo = new THREE.BoxGeometry(1, 1, 2);
+                const mat = new THREE.MeshBasicMaterial({ color: playerInfo.color || 0x0000ff });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.name = "tempBox";
+                otherBike.add(mesh);
+                
+                // Retry loading bike
+                const retryBikeLoad = setInterval(() => {
+                    if (realBike) {
+                        // Remove temporary box
+                        const box = otherBike.getObjectByName("tempBox");
+                        if (box) otherBike.remove(box);
+                        
+                        // Add real bike
+                        const bike = realBike.clone();
+                        otherBike.add(bike);
+                        
+                        clearInterval(retryBikeLoad);
+                    }
+                }, 1000); // Check every second
+            }
+            
+            otherBike.position.set(playerInfo.x, playerInfo.y, playerInfo.z);
+            scene.add(otherBike);
+            
+            otherPlayers[playerInfo.playerId] = {
+                mesh: otherBike,
+                info: playerInfo
+            };
+        }
+
+        // Emit movement updates
+        setInterval(() => {
+            if (window.isMultiplayer && socket && bikeLocator) {
+                const rotY = steeringGroup ? steeringGroup.rotation.y : 0;
+                socket.emit('playerMovement', {
+                    x: bikeLocator.position.x,
+                    y: bikeLocator.position.y,
+                    z: bikeLocator.position.z,
+                    rotation: rotY, 
+                    lean: leanGroup ? leanGroup.rotation.z : 0,
+                    steering: rotY
+                });
+            }
+        }, 50); 
+        
+        // Glowing Finish Line
+        const finishLineGroup = new THREE.Group();
+        finishLineGroup.visible = false;
+        scene.add(finishLineGroup);
+
+        // Create a tall, glowing cylinder/pillar for visibility - MASSIVE NOW
+        const pillarGeo = new THREE.CylinderGeometry(20, 20, 2000, 32);
+        const pillarMat = new THREE.MeshBasicMaterial({ color: 0xffff00, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
+        const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+        pillar.position.y = 1000;
+        finishLineGroup.add(pillar);
+
+        // Inner brighter core
+        const coreGeo = new THREE.CylinderGeometry(5, 5, 2000, 16);
+        const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+        const core = new THREE.Mesh(coreGeo, coreMat);
+        core.position.y = 1000;
+        finishLineGroup.add(core);
+
+        // Ground ring/pad
+        const ringGeo = new THREE.RingGeometry(1, 100, 32);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0xffff00, side: THREE.DoubleSide, opacity: 0.8, transparent: true });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 2.0; // Slightly above ground to avoid z-fighting
+        finishLineGroup.add(ring);
+
+        // Beacons
+        const beaconGeo = new THREE.SphereGeometry(20, 16, 16);
+        const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+        const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+        beacon.position.y = 200;
+        finishLineGroup.add(beacon);
+
+        // --- MINIMAP & ARROW UPDATER ---
+        const minimapCanvas = document.getElementById('minimap');
+        const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+        if(minimapCanvas) document.getElementById('minimap-container').style.display = 'block';
+
+        function updateMinimapAndRace() {
+            if (!minimapCtx || !bikeLocator) return;
+            
+            const range = 2000; // Increased Radar Range to 2km for long races
+            const size = minimapCanvas.width;
+            
+            // Clear
+            minimapCtx.clearRect(0, 0, size, size);
+            minimapCtx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            minimapCtx.fillRect(0,0,size,size);
+            
+            // Draw Self (Center)
+            minimapCtx.fillStyle = '#00ffff';
+            minimapCtx.beginPath();
+            minimapCtx.arc(size/2, size/2, 3, 0, Math.PI*2);
+            minimapCtx.fill();
+            
+            // Draw Others
+            Object.values(otherPlayers).forEach(p => {
+                if(!p.mesh) return;
+                const dx = p.mesh.position.x - bikeLocator.position.x;
+                const dz = p.mesh.position.z - bikeLocator.position.z; // Z is Y on 2d map usually
+                
+                // Map dx, dz (world) to canvas pixels
+                // Center is size/2
+                // Scale implies: range -> size/2
+                const mapX = (dx / range) * (size/2) + size/2;
+                const mapY = (dz / range) * (size/2) + size/2; // Z down
+                
+                if (mapX >= 0 && mapX <= size && mapY >= 0 && mapY <= size) {
+                     minimapCtx.fillStyle = '#ff0000';
+                     minimapCtx.beginPath();
+                     minimapCtx.arc(mapX, mapY, 3, 0, Math.PI*2);
+                     minimapCtx.fill();
+                }
+            });
+            
+            // Race Checkpoint on Map
+            if(window.raceActive && window.raceTarget) {
+                const dx = raceTarget.x - bikeLocator.position.x;
+                const dz = raceTarget.z - bikeLocator.position.z;
+                const distToTarget = Math.sqrt(dx*dx + dz*dz) - 50; // Distance minus radius
+                
+                // Keep target on edge if out of range
+                let mapX = (dx / range) * (size/2) + size/2;
+                let mapY = (dz / range) * (size/2) + size/2;
+                
+                const centerX = size/2;
+                const centerY = size/2;
+                const angle = Math.atan2(mapY - centerY, mapX - centerX);
+                const distFromCenter = Math.sqrt((mapX-centerX)**2 + (mapY-centerY)**2);
+                
+                if (distFromCenter > size/2) {
+                     mapX = centerX + Math.cos(angle) * (size/2 - 5);
+                     mapY = centerY + Math.sin(angle) * (size/2 - 5);
+                }
+
+                // Draw target
+                minimapCtx.fillStyle = '#ffff00';
+                minimapCtx.beginPath();
+                minimapCtx.arc(mapX, mapY, 5, 0, Math.PI*2);
+                minimapCtx.fill();
+                
+                // --- 3D Arrow Update ---
+                if (arrowGroup) {
+                    arrowGroup.position.copy(bikeLocator.position);
+                    arrowGroup.position.y += 3; // Float above bike
+                    arrowGroup.lookAt(raceTarget.x, bikeLocator.position.y + 3, raceTarget.z);
+                    arrowGroup.visible = true; // FORCE VISIBLE during race
+                }
+                
+                // Update 3D Finish Line
+                if (finishLineGroup) {
+                    finishLineGroup.visible = true;
+                    finishLineGroup.position.copy(raceTarget);
+                    // Ensure it's on ground?
+                    const h = getTerrainHeight(raceTarget.x, raceTarget.z);
+                    finishLineGroup.position.y = h;
+                }
+
+                // Check Win Condition
+                if (bikeLocator.position.distanceTo(raceTarget) < 15) { // 15m radius
+                    socket.emit('reachedCheckpoint');
+                }
+            } else {
+                if(finishLineGroup) finishLineGroup.visible = false;
+                if(arrowGroup) arrowGroup.visible = false;
+            }
+        }
+
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            
+            // if (humanMixer) humanMixer.update(delta); // Removed for FPS
+            
+            updatePhysics();
+            updateCamera();
+            updateMinimapAndRace();
+
+            // --- ENDLESS TERRAIN LOGIC ---
+            // Move the terrain plane with the bike to ensure we never run out of ground
+            // BUT snap it to a grid to avoid jittering vertices
+            const gridSize = 500 / 256; // Width / Segments
+            const snapX = Math.floor(bikeLocator.position.x / gridSize) * gridSize;
+            const snapZ = Math.floor(bikeLocator.position.z / gridSize) * gridSize;
+
+            terrain.position.x = snapX;
+            terrain.position.z = snapZ;
+
+            // Offset textures to create the illusion of movement
+            // When plane moves +GlobalX, texture must shift -UV to compensate?
+            // Actually, we want the world position (x,z) to map to the same texture coordinate always.
+            // UV = (WorldPos - PlanePos) / Size + 0.5
+            // So Texture Offset should handle the global position.
+            
+            const textureRepeat = 20; // Matches texture.repeat.set(20, 20)
+            const unitsPerRepeat = 500 / textureRepeat; // 25 units per repeat
+
+            // No, simpler:
+            // The texture is world-mapped by offsetting it based on the plane's position.
+            // If plane is at 100, and we want texture to start at 0 world, offset is needed.
+            
+            const offsetU = snapX / 500; 
+            const offsetV = -snapZ / 500; // Z is inverted in UV usually
+
+            if (colorMap) {
+                colorMap.offset.x = offsetU * textureRepeat;
+                colorMap.offset.y = offsetV * textureRepeat;
+            }
+            if (dispMap) {
+                dispMap.offset.x = offsetU * textureRepeat;
+                dispMap.offset.y = offsetV * textureRepeat;
+            }
+            if (terrainMat.normalMap) {
+                terrainMat.normalMap.offset.x = offsetU * textureRepeat;
+                terrainMat.normalMap.offset.y = offsetV * textureRepeat;
+            }
+            if (terrainMat.roughnessMap) {
+                terrainMat.roughnessMap.offset.x = offsetU * textureRepeat;
+                terrainMat.roughnessMap.offset.y = offsetV * textureRepeat;
+            }
+
+            // --- NAVIGATION HELP ---
+            // Arrow is controlled by raceActive state in updateMinimapAndRace
+            /*
+            if (gameState === 'walking') {
+                const dist = playerPos.distanceTo(bikeLocator.position);
+                arrowGroup.visible = true;
+                arrowGroup.position.copy(playerPos);
+                arrowGroup.position.y += 0.5; 
+                arrowGroup.lookAt(bikeLocator.position);
+            } else {
+                 arrowGroup.visible = false;
+            }
+            */
+            // Ensure arrow is hidden IF NOT RACING
+            if(typeof arrowGroup !== 'undefined' && !window.raceActive) arrowGroup.visible = false;
+            
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
